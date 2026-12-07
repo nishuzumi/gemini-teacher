@@ -108,87 +108,39 @@ class AudioLoop:
 
     async def startup(self):
         """初始化对话"""
-        # 设置初始配置
         setup_msg = {
             "setup": {
                 "model": f"models/{model}",
                 "generationConfig": {"responseModalities": ["AUDIO"]},
                 "inputAudioTranscription": {},
                 "outputAudioTranscription": {},
+                "systemInstruction": {
+                    "parts": [{
+                        "text": (
+                            "You are an English speaking coach in a live voice call. "
+                            "Speak your entire response out loud.\n"
+                            "First ask which topic the learner wants to practice: "
+                            "business, travel, daily life, or social situations.\n"
+                            "Give short, natural English feedback on pronunciation and grammar, "
+                            "including a score out of 100.\n"
+                            "Follow with a brief explanation in Chinese. "
+                            "Say one relevant practice sentence or follow-up question.\n"
+                            "If the learner asks for a break, acknowledge it. "
+                            "Resume when they say OK, let's continue.\n"
+                            "Use conversational speech throughout the call."
+                        ),
+                    }],
+                },
                 "realtimeInputConfig": {
                     "automaticActivityDetection": {"disabled": True}
                 },
             }
         }
         await self.ws.send(json.dumps(setup_msg))
-        await self.ws.recv()
-
-        # 发送初始提示
-        initial_msg = {
-            "client_content": {
-                "turns": [
-                    {
-                        "role": "user",
-                        "parts": [
-                            {
-                                "text": """你是一名专业的英语口语指导老师。请用中英文双语进行回复，英文在前中文在后，用 --- 分隔。
-                                
-Your responsibilities are:
-1. Help users correct grammar and pronunciation
-2. Give pronunciation scores and detailed feedback
-3. Understand and respond to control commands:
-   - Pause when user says "Can I have a break"
-   - Continue when user says "OK let's continue"
-4. Provide practice sentences based on chosen themes and scenarios
-
-你的职责是：
-1. 帮助用户纠正语法和发音
-2. 给出发音评分和详细反馈
-3. 理解并响应用户的控制指令：
-   - 当用户说"Can I have a break"时暂停
-   - 当用户说"OK let's continue"时继续
-4. 基于选择的主题和场景提供练习句子
-
-First, ask which theme they want to practice (business, travel, daily life, social) in English.
-
-每次用户说完一个句子后，你需要：
-1. 识别用户说的内容（英文）
-2. 给出发音评分（0-100分）
-3. 详细说明发音和语法中的问题（中英文对照）
-4. 提供改进建议（中英文对照）
-5. 提供下一个相关场景的练习句子（中英文对照）
-
-请始终保持以下格式：
-[English content]
----
-[中文内容]
-
-如果明白了请用中英文回答OK"""
-                            }
-                        ],
-                    }
-                ],
-                "turn_complete": True,
-            }
-        }
-        await self.ws.send(json.dumps(initial_msg))
-        
-        # 等待AI回复OK
-        current_response = []
-        async for raw_response in self.ws:
-            response = json.loads(raw_response)
-            text = response.get("serverContent", {}).get("outputTranscription", {}).get("text")
-            if text:
-                current_response.append(text)
-
-            try:
-                turn_complete = response["serverContent"]["turnComplete"]
-                if turn_complete:
-                    if "".join(current_response).startswith("OK"):
-                        self.console.print("初始化完成 ✅", style="green")
-                        return
-            except KeyError:
-                pass
+        response = json.loads(await self.ws.recv())
+        if "setupComplete" not in response:
+            raise RuntimeError("Gemini Live did not acknowledge session setup")
+        self.console.print("初始化完成 ✅", style="green")
 
     async def listen_audio(self):
         """监听音频输入"""
